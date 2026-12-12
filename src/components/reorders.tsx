@@ -6,8 +6,8 @@ import { ReorderBadge, TypeBadge } from "../utils/badge";
 import { getStatus } from "../utils/status";
 import { Modal } from "../shared/modal";
 import { Input } from "../shared/input";
-import { usePartName } from "../i18n/lang-context";
-import { UNAVAILABLE } from "../utils/unavailable";
+import { useLang, usePartName } from "../i18n/lang-context";
+import { DataUnavailable } from "../shared/data-unavailable";
 
 const fmtCurrency = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -24,6 +24,7 @@ export default function Reorders({
   createReorder: (request: ReorderRequest) => Promise<ReorderEntry>;
   updateReorderStatus: (id: string, status: ReorderStatus) => Promise<ReorderEntry>;
 }) {
+  const t = useLang();
   const partName = usePartName();
   const partsUnavailable = unavailable?.parts ?? false;
   const reordersUnavailable = unavailable?.reorders ?? false;
@@ -132,9 +133,13 @@ export default function Reorders({
         </tbody>
       </table>
       {items.length === 0 && (
-        <div className="py-12 text-center text-muted-foreground font-mono text-sm">
-          {reordersUnavailable ? UNAVAILABLE : "No orders"}
-        </div>
+        reordersUnavailable ? (
+          <DataUnavailable compact />
+        ) : (
+          <div className="py-12 text-center text-muted-foreground font-mono text-sm">
+            {t("noOrdersFound")}
+          </div>
+        )
       )}
     </div>
   );
@@ -190,11 +195,11 @@ export default function Reorders({
 
       <div className="flex items-end justify-between mb-6 flex-wrap gap-4">
         <div>
-          <p className="text-[11px] font-mono uppercase tracking-widest text-muted-foreground mb-1">
-            {reordersUnavailable
-              ? UNAVAILABLE
-              : `${active.length} active · ${history.length} completed`}
-          </p>
+          {!reordersUnavailable && (
+            <p className="text-[11px] font-mono uppercase tracking-widest text-muted-foreground mb-1">
+              {`${active.length} active · ${history.length} completed`}
+            </p>
+          )}
           <h1 style={{ fontFamily: "'Barlow Condensed', sans-serif" }} className="text-4xl font-bold uppercase tracking-tight text-foreground">
             Reorder Center
           </h1>
@@ -220,10 +225,12 @@ export default function Reorders({
 
       <div className="bg-card border border-border p-5 mb-6">
         <p style={{ fontFamily: "'Barlow Condensed', sans-serif" }} className="text-sm font-semibold uppercase tracking-[0.12em] text-foreground mb-3">
-          Auto-Reorder Triggers — {partsUnavailable ? UNAVAILABLE : `${parts.filter(p => p.autoReorder).length} rules active`}
+          Auto-Reorder Triggers{partsUnavailable ? "" : ` — ${parts.filter(p => p.autoReorder).length} rules active`}
         </p>
         {partsUnavailable ? (
-          <p className="text-sm font-mono text-muted-foreground">{UNAVAILABLE}</p>
+          <DataUnavailable compact />
+        ) : parts.filter(p => p.autoReorder).length === 0 ? (
+          <p className="text-sm text-muted-foreground font-mono">{t("noData")}</p>
         ) : (
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2">
           {parts.filter(p => p.autoReorder).map(p => {
@@ -244,13 +251,15 @@ export default function Reorders({
       </div>
 
       <div className="flex border-b border-border mb-4">
-        {(["active", "history"] as const).map(t => (
+        {(["active", "history"] as const).map(tabId => (
           <button
-            key={t}
-            onClick={() => setTab(t)}
-            className={`px-5 py-3 text-[11px] font-mono font-semibold uppercase tracking-widest transition-colors border-b-2 -mb-px ${tab === t ? "border-foreground text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+            key={tabId}
+            onClick={() => setTab(tabId)}
+            className={`px-5 py-3 text-[11px] font-mono font-semibold uppercase tracking-widest transition-colors border-b-2 -mb-px ${tab === tabId ? "border-foreground text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
           >
-            {t === "active" ? `Active Orders (${active.length})` : `History (${history.length})`}
+            {tabId === "active"
+              ? (reordersUnavailable ? t("reorderActive") : `Active Orders (${active.length})`)
+              : (reordersUnavailable ? t("reorderHistory") : `History (${history.length})`)}
           </button>
         ))}
       </div>

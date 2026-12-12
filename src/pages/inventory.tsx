@@ -1,64 +1,82 @@
 import { useState, useMemo } from "react";
 import {
-  Search, Plus, Zap, Edit2, ShoppingCart, Tag,
+  Search, Plus, Zap, Edit2, ShoppingCart, Tag, Check, RotateCcw,
 } from "lucide-react";
-import type { Part, PartRequest } from "../types/part";
+import { formatPartBrand, type Part, type PartRequest } from "../types/part";
 import { StatusBadge } from "../utils/badge";
 import { getStatus } from "../utils/status";
 import { Modal } from "../shared/modal";
 import { Input } from "../shared/input";
 import { Select } from "../shared/select";
+import { DataUnavailable } from "../shared/data-unavailable";
 import { StockBar } from "../shared/stock-bar";
 import { useLang, usePartName } from "../i18n/lang-context";
 import { getPartNameSearchTerms } from "../i18n/part-names";
+import { useAddToCart } from "../hooks/use-add-to-cart";
+import { useDisplayParts } from "../hooks/use-display-parts";
+import { inventoryTotals } from "../utils/inventory-totals";
 import { fmtCurrency, totalServicePrice } from "../utils/pricing";
-import { UNAVAILABLE } from "../utils/unavailable";
+import { CAR_BRANDS } from "../constant/vehicles";
 
 const CATEGORIES = ["Engine", "Brakes", "Suspension", "Electrical", "Transmission"];
+const BRAND_OPTIONS: string[] = [...CAR_BRANDS];
 
-export default function Inventory({ parts, unavailable = false, createPart, updatePart, onQuickReorder }: {
+export default function Inventory({ parts, unavailable = false, createPart, updatePart, onQuickReorder, initialSearch = "" }: {
   parts: Part[];
   unavailable?: boolean;
   createPart: (request: PartRequest) => Promise<Part>;
   updatePart: (id: string, request: PartRequest) => Promise<Part>;
   onQuickReorder: (part: Part) => void;
+  initialSearch?: string;
 }) {
   const t = useLang();
   const partName = usePartName();
-  const [search, setSearch] = useState("");
+  const { addedId, add } = useAddToCart();
+  const displayParts = useDisplayParts(parts);
+  const [search, setSearch] = useState(initialSearch);
   const [filterCat, setFilterCat] = useState("All");
   const [filterStatus, setFilterStatus] = useState("All");
   const [editPart, setEditPart] = useState<Part | null>(null);
   const [showAdd, setShowAdd] = useState(false);
 
   const emptyForm = {
-    sku: "", name: "", category: "Engine", stock: 0, threshold: 10, reorderQty: 25,
+    sku: "", name: "", category: "Engine", brand: "Unknown", stock: 0, threshold: 10, reorderQty: 25,
     unitPrice: 0, markupPct: 30, labourCost: 0, supplier: "", location: "", autoReorder: false,
   };
   const [form, setForm] = useState<Omit<Part, "id">>(emptyForm);
 
   const filtered = useMemo(() => {
-    return parts.filter(p => {
+    if (unavailable) return [];
+    return displayParts.filter(p => {
       const q = search.toLowerCase();
       const nameTerms = getPartNameSearchTerms(p.sku, p.name);
       const matchSearch = !q
         || nameTerms.some(n => n.includes(q))
         || p.sku.toLowerCase().includes(q)
-        || p.supplier.toLowerCase().includes(q);
+        || p.supplier.toLowerCase().includes(q)
+        || p.brand.toLowerCase().includes(q);
       const matchCat = filterCat === "All" || p.category === filterCat;
       const matchStatus = filterStatus === "All" || getStatus(p) === filterStatus.toLowerCase();
       return matchSearch && matchCat && matchStatus;
     });
-  }, [parts, search, filterCat, filterStatus]);
+  }, [displayParts, search, filterCat, filterStatus, unavailable]);
+
+  const totals = useMemo(() => inventoryTotals(unavailable ? [] : displayParts), [displayParts, unavailable]);
+
+  function catalogOf(id: string): Part {
+    return parts.find(p => p.id === id) ?? displayParts.find(p => p.id === id)!
+  }
 
   function openAdd() { setForm(emptyForm); setShowAdd(true); }
   function openEdit(p: Part) {
+    const catalog = catalogOf(p.id)
     setForm({
-      sku: p.sku, name: p.name, category: p.category, stock: p.stock, threshold: p.threshold,
-      reorderQty: p.reorderQty, unitPrice: p.unitPrice, markupPct: p.markupPct, labourCost: p.labourCost,
-      supplier: p.supplier, location: p.location, autoReorder: p.autoReorder,
+      sku: catalog.sku, name: catalog.name, category: catalog.category, brand: catalog.brand || "Unknown",
+      stock: catalog.stock, threshold: catalog.threshold,
+      reorderQty: catalog.reorderQty, unitPrice: catalog.unitPrice, markupPct: catalog.markupPct, labourCost: catalog.labourCost,
+      supplier: catalog.supplier, location: catalog.location, autoReorder: catalog.autoReorder,
     });
-    setEditPart(p);
+    setEditPart(catalog);
   }
 
   async function save() {
@@ -66,6 +84,7 @@ export default function Inventory({ parts, unavailable = false, createPart, upda
       sku: form.sku,
       name: form.name,
       category: form.category,
+      brand: form.brand,
       stock: Number(form.stock),
       threshold: Number(form.threshold),
       reorderQty: Number(form.reorderQty),
@@ -95,6 +114,14 @@ export default function Inventory({ parts, unavailable = false, createPart, upda
       </div>
       <div className="grid grid-cols-2 gap-3">
         <Select label={t("fieldCategory")} value={form.category} onChange={v => f("category", v)} options={CATEGORIES} />
+        <Select
+          label={t("colVehicleBrand")}
+          value={form.brand}
+          onChange={v => f("brand", v)}
+          options={form.brand && !BRAND_OPTIONS.includes(form.brand) ? [...BRAND_OPTIONS, form.brand] : BRAND_OPTIONS}
+        />
+      </div>
+      <div className="grid grid-cols-2 gap-3">
         <Input label={t("fieldSupplier")} value={form.supplier} onChange={v => f("supplier", v)} placeholder="Bosch" />
       </div>
       <div className="grid grid-cols-3 gap-3">
@@ -159,11 +186,11 @@ export default function Inventory({ parts, unavailable = false, createPart, upda
 
       <div className="flex items-end justify-between mb-6">
         <div>
-          <p className="text-[11px] font-mono uppercase tracking-widest text-muted-foreground mb-1">
-            {unavailable
-              ? UNAVAILABLE
-              : `${filtered.length} ${t("invPartsOf")} ${parts.length} ${t("invParts")}`}
-          </p>
+          {!unavailable && (
+            <p className="text-[11px] font-mono uppercase tracking-widest text-muted-foreground mb-1">
+              {`${filtered.length} ${t("invPartsOf")} ${parts.length} ${t("invParts")}`}
+            </p>
+          )}
           <h1 style={{ fontFamily: "'Barlow Condensed', sans-serif" }} className="text-4xl font-bold uppercase tracking-tight text-foreground">
             {t("invTitle")}
           </h1>
@@ -176,6 +203,21 @@ export default function Inventory({ parts, unavailable = false, createPart, upda
           {t("invAddPart")}
         </button>
       </div>
+
+      {!unavailable && (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+          {[
+            { label: t("dashTotalParts"), value: String(totals.partCount) },
+            { label: t("dashTotalStock"), value: totals.unitCount.toLocaleString("en-US") },
+            { label: t("dashStockAlerts"), value: String(totals.alertCount) },
+          ].map(card => (
+            <div key={card.label} className="bg-card border border-border p-4">
+              <p className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">{card.label}</p>
+              <p style={{ fontFamily: "'Barlow Condensed', sans-serif" }} className="text-2xl font-bold text-foreground mt-1 tabular-nums">{card.value}</p>
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="flex flex-wrap gap-3 mb-5">
         <div className="flex items-center gap-2 bg-card border border-border px-3 py-2 flex-1 min-w-[200px]">
@@ -210,7 +252,7 @@ export default function Inventory({ parts, unavailable = false, createPart, upda
           <thead>
             <tr className="border-b border-border">
               {[
-                t("colSku"), t("colPartName"), t("colCategory"), t("colStock"), t("colThreshold"),
+                t("colSku"), t("colPartName"), t("colCategory"), t("colVehicleBrand"), t("colStock"), t("colThreshold"),
                 t("colCostPrice"), t("colMarkup"), t("colLabour"), t("colCustomerPrice"),
                 t("colSupplier"), t("colStatus"), "",
               ].map(h => (
@@ -223,6 +265,7 @@ export default function Inventory({ parts, unavailable = false, createPart, upda
           <tbody>
             {filtered.map((p) => {
               const status = getStatus(p);
+              const isAdded = addedId === p.id;
               return (
                 <tr
                   key={p.id}
@@ -238,6 +281,7 @@ export default function Inventory({ parts, unavailable = false, createPart, upda
                     )}
                   </td>
                   <td className="px-4 py-3 text-xs font-mono text-muted-foreground whitespace-nowrap">{p.category}</td>
+                  <td className="px-4 py-3 text-xs font-mono text-muted-foreground whitespace-nowrap">{formatPartBrand(p.brand)}</td>
                   <td className="px-4 py-3 min-w-[110px]">
                     <StockBar stock={p.stock} threshold={p.threshold} />
                   </td>
@@ -252,12 +296,20 @@ export default function Inventory({ parts, unavailable = false, createPart, upda
                   <td className="px-4 py-3 whitespace-nowrap"><StatusBadge status={status} /></td>
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-1">
+                      <button
+                        onClick={() => add(catalogOf(p.id))}
+                        disabled={p.stock <= 0}
+                        className={`flex items-center gap-1 px-2 py-1 text-[10px] font-mono font-semibold border transition-colors ${isAdded ? "bg-emerald-50 border-emerald-300 text-emerald-700" : "bg-card border-border text-muted-foreground hover:text-[#c94318] hover:border-[#c94318]"} disabled:opacity-40 disabled:cursor-not-allowed`}
+                      >
+                        {isAdded ? <Check className="w-3 h-3" /> : <ShoppingCart className="w-3 h-3" />}
+                        {isAdded ? t("addedToCart") : t("addToCart")}
+                      </button>
                       <button onClick={() => openEdit(p)} className="p-1.5 text-muted-foreground hover:text-foreground transition-colors rounded-sm hover:bg-muted">
                         <Edit2 className="w-3.5 h-3.5" />
                       </button>
                       {status !== "ok" && (
-                        <button onClick={() => onQuickReorder(p)} className="p-1.5 text-muted-foreground hover:text-[#c94318] transition-colors rounded-sm hover:bg-muted" title="Quick reorder">
-                          <ShoppingCart className="w-3.5 h-3.5" />
+                        <button onClick={() => onQuickReorder(catalogOf(p.id))} className="p-1.5 text-muted-foreground hover:text-[#c94318] transition-colors rounded-sm hover:bg-muted" title="Quick reorder">
+                          <RotateCcw className="w-3.5 h-3.5" />
                         </button>
                       )}
                     </div>
@@ -267,11 +319,13 @@ export default function Inventory({ parts, unavailable = false, createPart, upda
             })}
           </tbody>
         </table>
-        {(unavailable || filtered.length === 0) && (
+        {unavailable ? (
+          <DataUnavailable />
+        ) : filtered.length === 0 ? (
           <div className="py-16 text-center text-muted-foreground font-mono text-sm">
-            {unavailable ? UNAVAILABLE : t("noPartsFound")}
+            {t("noPartsFound")}
           </div>
-        )}
+        ) : null}
       </div>
       <div className="mt-3 flex items-center gap-4 text-[11px] font-mono text-muted-foreground flex-wrap">
         <span className="flex items-center gap-1">

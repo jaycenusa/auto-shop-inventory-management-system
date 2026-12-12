@@ -1,14 +1,18 @@
 import { useMemo, useState } from 'react'
 import {
-  Car, ClipboardList, Mail, Phone, RefreshCw, ScanLine, Search, Wrench, X,
+  Car, Check, ClipboardList, Mail, Phone, RefreshCw, ScanLine, Search, ShoppingCart, Wrench, X,
 } from 'lucide-react'
 import type { Part } from '../types/part'
+import type { CheckoutVehicle } from '../types/service-order'
 import { CAR_BRANDS, CAR_MODELS, vehicleYears } from '../constant/vehicles'
 import { useLang, usePartName } from '../i18n/lang-context'
 import { getPartNameSearchTerms } from '../i18n/part-names'
+import { CartHeaderButton } from '../components/cart-header-button'
+import { useAddToCart } from '../hooks/use-add-to-cart'
+import { useDisplayParts } from '../hooks/use-display-parts'
 import { useVehicleIdentification } from '../hooks/use-vehicle-identification'
+import { DataUnavailable } from '../shared/data-unavailable'
 import { fmtCurrency, totalServicePrice } from '../utils/pricing'
-import { UNAVAILABLE } from '../utils/unavailable'
 import { toLookupVehicleLabel } from '../utils/vin-lookup'
 
 const CATEGORIES = ['Engine', 'Brakes', 'Suspension', 'Electrical', 'Transmission']
@@ -21,13 +25,19 @@ const SELECT_BASE = `${INPUT_BASE} appearance-none cursor-pointer disabled:opaci
 export default function CustomerPortal({
   parts,
   unavailable = false,
+  onOpenCart,
+  onCreateOrder,
 }: {
   parts: Part[]
   unavailable?: boolean
+  onOpenCart: () => void
+  onCreateOrder: (vehicle?: CheckoutVehicle | null) => void
 }) {
   const t = useLang()
   const partName = usePartName()
   const vehicle = useVehicleIdentification()
+  const { addedId, add } = useAddToCart()
+  const displayParts = useDisplayParts(parts)
   const years = useMemo(() => vehicleYears(), [])
   const [search, setSearch] = useState('')
   const [activeCategory, setActiveCategory] = useState('All')
@@ -38,7 +48,7 @@ export default function CustomerPortal({
     () =>
       unavailable
         ? []
-        : parts.filter((p) => {
+        : displayParts.filter((p) => {
             const q = search.toLowerCase()
             const nameTerms = getPartNameSearchTerms(p.sku, p.name)
             return (
@@ -48,7 +58,7 @@ export default function CustomerPortal({
               (activeCategory === 'All' || p.category === activeCategory)
             )
           }),
-    [parts, search, activeCategory, unavailable],
+    [displayParts, search, activeCategory, unavailable],
   )
 
   const grouped = useMemo(() => {
@@ -60,7 +70,7 @@ export default function CustomerPortal({
     return cats
   }, [filtered])
 
-  const availableCount = parts.filter((p) => p.stock > 0).length
+  const availableCount = displayParts.filter((p) => p.stock > 0).length
 
   return (
     <div className="min-h-full h-full w-full bg-[#f7f5f0]" style={{ fontFamily: "'Barlow', sans-serif" }}>
@@ -87,20 +97,23 @@ export default function CustomerPortal({
               </h1>
               <p className="mt-3 text-white/60 text-sm max-w-2xl">{t('portalSubtitle')}</p>
             </div>
-            <div className="hidden md:flex flex-col items-end gap-2 text-sm shrink-0">
-              <div className="flex items-center gap-2 text-white/60">
-                <Phone className="w-3.5 h-3.5" />
-                <span className="font-mono">+1 555-AUTO-SVC</span>
+            <div className="flex flex-col items-end gap-3 shrink-0">
+              <div className="hidden md:flex flex-col items-end gap-2 text-sm">
+                <div className="flex items-center gap-2 text-white/60">
+                  <Phone className="w-3.5 h-3.5" />
+                  <span className="font-mono">+1 555-AUTO-SVC</span>
+                </div>
+                <div className="flex items-center gap-2 text-white/60">
+                  <Mail className="w-3.5 h-3.5" />
+                  <span className="font-mono">service@autoshop.io</span>
+                </div>
+                {!unavailable && (
+                  <div className="mt-2 px-3 py-1.5 border border-white/20 text-[11px] font-mono text-white/80">
+                    {`${availableCount} ${t('portalOf')} ${parts.length} ${t('portalAvailableToday')}`}
+                  </div>
+                )}
               </div>
-              <div className="flex items-center gap-2 text-white/60">
-                <Mail className="w-3.5 h-3.5" />
-                <span className="font-mono">service@autoshop.io</span>
-              </div>
-              <div className="mt-2 px-3 py-1.5 border border-white/20 text-[11px] font-mono text-white/80">
-                {unavailable
-                  ? UNAVAILABLE
-                  : `${availableCount} ${t('portalOf')} ${parts.length} ${t('portalAvailableToday')}`}
-              </div>
+              <CartHeaderButton onOpen={onOpenCart} variant="portal" />
             </div>
           </div>
         </div>
@@ -292,13 +305,23 @@ export default function CustomerPortal({
                 </p>
               </div>
             </div>
-            <button
-              onClick={vehicle.clear}
-              className="flex items-center gap-1.5 px-3 py-2 border border-white/20 text-white/60 hover:text-white text-[10px] font-mono uppercase tracking-widest transition-colors shrink-0"
-            >
-              <X className="w-3 h-3" />
-              <span className="hidden sm:inline">{t('portalChangeVehicle')}</span>
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                onClick={() => onCreateOrder(activeVehicle)}
+                className="flex items-center gap-1.5 px-3 py-2 bg-[#c94318] text-white text-[10px] font-mono font-semibold uppercase tracking-widest hover:bg-[#a33512] transition-colors"
+              >
+                <ClipboardList className="w-3 h-3" />
+                <span className="hidden sm:inline">{t('vinCreateOrder')}</span>
+                <span className="sm:hidden">{t('order')}</span>
+              </button>
+              <button
+                onClick={vehicle.clear}
+                className="flex items-center gap-1.5 px-3 py-2 border border-white/20 text-white/60 hover:text-white text-[10px] font-mono uppercase tracking-widest transition-colors"
+              >
+                <X className="w-3 h-3" />
+                <span className="hidden sm:inline">{t('portalChangeVehicle')}</span>
+              </button>
+            </div>
           </div>
         )}
 
@@ -336,9 +359,13 @@ export default function CustomerPortal({
               </div>
             </div>
 
-            {unavailable || Object.keys(grouped).length === 0 ? (
+            {unavailable ? (
+              <div className={`bg-white ${BORDER}`}>
+                <DataUnavailable palette="portal" />
+              </div>
+            ) : Object.keys(grouped).length === 0 ? (
               <div className={`bg-white ${BORDER} p-16 text-center text-[#7a7269] font-mono text-sm`}>
-                {unavailable ? UNAVAILABLE : t('noServicesFound')}
+                {t('noServicesFound')}
               </div>
             ) : (
               Object.entries(grouped).map(([cat, items]) => (
@@ -368,11 +395,13 @@ export default function CustomerPortal({
                           <th className="px-5 py-3 text-center text-[10px] font-mono uppercase tracking-widest text-[#7a7269] font-normal">
                             {t('portalColAvailability')}
                           </th>
+                          <th className="px-5 py-3 w-28 sm:w-36" />
                         </tr>
                       </thead>
                       <tbody>
                         {items.map((p) => {
                           const available = p.stock > 0
+                          const isAdded = addedId === p.id
                           return (
                             <tr
                               key={p.id}
@@ -408,6 +437,22 @@ export default function CustomerPortal({
                                     {t('portalOnOrder')}
                                   </span>
                                 )}
+                              </td>
+                              <td className="px-5 py-4 text-right">
+                                <button
+                                  onClick={() => add(parts.find(part => part.id === p.id) ?? p)}
+                                  disabled={!available}
+                                  className={`flex items-center gap-1.5 px-3 py-2 text-[10px] font-mono font-semibold uppercase tracking-widest transition-colors border ml-auto ${
+                                    isAdded
+                                      ? 'bg-emerald-50 border-emerald-300 text-emerald-700'
+                                      : 'bg-[#1a1714] border-[#1a1714] text-white hover:bg-[#c94318] hover:border-[#c94318]'
+                                  } disabled:opacity-40 disabled:cursor-not-allowed`}
+                                >
+                                  {isAdded ? <Check className="w-3 h-3" /> : <ShoppingCart className="w-3 h-3" />}
+                                  <span className="hidden sm:inline">
+                                    {isAdded ? t('addedToCart') : t('addToCart')}
+                                  </span>
+                                </button>
                               </td>
                             </tr>
                           )

@@ -3,5 +3,6 @@ export type View =
   | 'inventory'
   | 'alerts'
   | 'reorders'
+  | 'orders'
   | 'customers'
   | 'vinlookup'

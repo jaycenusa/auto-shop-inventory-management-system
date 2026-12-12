@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { partService } from '../service/part-service'
 import type { Part, PartRequest } from '../types/part'
+import { useOptionalPartsSync } from './parts-sync-context'
 
 function toError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error))
@@ -20,6 +21,16 @@ export function useParts({ requestKey = 'default' }: UsePartsOptions = {}) {
   const [loading, setLoading] = useState(requestKey != null)
   const [error, setError] = useState<Error | null>(null)
   const [reloadToken, setReloadToken] = useState(0)
+  const partsSync = useOptionalPartsSync()
+
+  useEffect(() => {
+    if (!partsSync) return
+    return partsSync.register(updated => {
+      setData(prev =>
+        prev.map(part => updated.find(next => next.id === part.id) ?? part),
+      )
+    })
+  }, [partsSync])
 
   useEffect(() => {
     if (requestKey == null) {

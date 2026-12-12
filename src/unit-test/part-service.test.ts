@@ -66,6 +66,7 @@ describe('PartService', () => {
         sku: 'BRK-PAD-001',
         name: 'Brake Pad Set',
         category: 'Brakes',
+        brand: '',
         stock: 12,
         threshold: 5,
         reorderQty: 20,
@@ -129,6 +130,26 @@ describe('PartService', () => {
     expect(init.method).toBe('PUT')
     expect(init.body).toBe(JSON.stringify(request))
     expect(part.name).toBe('Brake Pad Set Deluxe')
+  })
+
+  it('decrements stock with GET then PUT', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(sampleResponse))
+      .mockResolvedValueOnce(jsonResponse({ ...sampleResponse, stock: 10 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const service = new PartService()
+    const part = await service.decrementStock('p1', 2)
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    const [, getInit] = fetchMock.mock.calls[0] as [string, RequestInit]
+    const [putUrl, putInit] = fetchMock.mock.calls[1] as [string, RequestInit]
+    expect(getInit.method ?? 'GET').toBe('GET')
+    expect(putUrl).toBe(`${DEFAULT_API_BASE_URL}/api/parts/p1`)
+    expect(putInit.method).toBe('PUT')
+    expect(JSON.parse(String(putInit.body))).toMatchObject({ stock: 10 })
+    expect(part.stock).toBe(10)
   })
 
   it('throws when the response is not ok', async () => {

@@ -1,5 +1,6 @@
 import {
   mapPartResponse,
+  toPartRequest,
   type Part,
   type PartRequest,
   type PartResponse,
@@ -51,6 +52,14 @@ export class PartService {
       },
     )
     return mapPartResponse(response)
+  }
+
+  /** Read current stock, then persist `stock - quantity` (not below 0). */
+  async decrementStock(id: string, quantity: number): Promise<Part> {
+    const part = await this.get(id)
+    const amount = Math.max(0, Math.trunc(quantity) || 0)
+    const stock = Math.max(0, part.stock - amount)
+    return this.update(id, toPartRequest({ ...part, stock }))
   }
 }
 

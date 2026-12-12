@@ -4,6 +4,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import VinLookup from '../pages/vin-lookup'
+import { CartProvider, useCart } from '../hooks/cart-context'
 import type { Part } from '../types/part'
 
 const VIN = '1FTFW1E50MFA00001'
@@ -40,6 +41,7 @@ const parts: Part[] = [
     sku: 'BRK-PAD-001',
     name: 'Brake Pad Set',
     category: 'Brakes',
+    brand: 'Honda',
     stock: 12,
     threshold: 5,
     reorderQty: 20,
@@ -55,6 +57,7 @@ const parts: Part[] = [
     sku: 'ENG-OIL-001',
     name: 'Oil Filter',
     category: 'Engine',
+    brand: 'Ford',
     stock: 0,
     threshold: 4,
     reorderQty: 10,
@@ -75,16 +78,24 @@ function jsonResponse(body: unknown, status = 200): Response {
   })
 }
 
+function CartCount() {
+  const { count } = useCart()
+  return <div>cart-count:{count}</div>
+}
+
 function renderPage({ unavailable = false } = {}) {
-  const onQuickReorder = vi.fn<(part: Part) => void>()
+  const onCreateOrder = vi.fn()
   render(
-    <VinLookup
-      parts={parts}
-      unavailable={unavailable}
-      onQuickReorder={onQuickReorder}
-    />,
+    <CartProvider>
+      <CartCount />
+      <VinLookup
+        parts={parts}
+        unavailable={unavailable}
+        onCreateOrder={onCreateOrder}
+      />
+    </CartProvider>,
   )
-  return { onQuickReorder }
+  return { onCreateOrder }
 }
 
 function vinInput() {
@@ -191,16 +202,17 @@ describe('VinLookup page', () => {
     expect(screen.queryByText('ENG-OIL-001')).toBeNull()
   })
 
-  it('hands a part to the quick-reorder modal', async () => {
+  it('adds a part to the cart', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(decodeResponse)))
 
-    const { onQuickReorder } = renderPage()
+    renderPage()
     await decodeAndConfirm()
 
-    fireEvent.click(screen.getAllByRole('button', { name: /order/i })[0])
+    fireEvent.click(screen.getAllByRole('button', { name: /add to cart/i })[0])
 
-    expect(onQuickReorder).toHaveBeenCalledTimes(1)
-    expect(onQuickReorder.mock.calls[0][0]).toMatchObject({ sku: 'BRK-PAD-001' })
+    expect(screen.getByText('cart-count:1')).toBeTruthy()
+    expect(screen.getByText(/added!/i)).toBeTruthy()
+    expect(screen.getByText('11')).toBeTruthy()
   })
 
   it('surfaces a decode failure and stays on the entry panel', async () => {
@@ -292,13 +304,30 @@ describe('VinLookup page', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
-  it('shows a dash instead of parts when the inventory API is unavailable', async () => {
+  it('explains the failure instead of listing parts when the inventory API is unavailable', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(decodeResponse)))
 
     renderPage({ unavailable: true })
     await decodeAndConfirm()
 
     expect(screen.queryByText('BRK-PAD-001')).toBeNull()
-    expect(screen.getAllByText('-').length).toBeGreaterThan(0)
+    expect(screen.queryByText('-')).toBeNull()
+    expect(screen.getByText(/data unavailable/i)).toBeTruthy()
+    expect(screen.getByText(/could not load this from the server/i)).toBeTruthy()
+    // An empty catalogue must not be mistaken for a failed request.
+    expect(screen.queryByText(/no parts found/i)).toBeNull()
+  })
+
+  it('says no parts were found when the inventory loads but matches nothing', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(decodeResponse)))
+
+    renderPage()
+    await decodeAndConfirm()
+    fireEvent.change(screen.getByPlaceholderText(/search parts or sku/i), {
+      target: { value: 'no-such-part' },
+    })
+
+    expect(screen.getByText(/no parts found/i)).toBeTruthy()
+    expect(screen.queryByText(/data unavailable/i)).toBeNull()
   })
 })

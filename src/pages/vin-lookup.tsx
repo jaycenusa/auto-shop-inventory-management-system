@@ -1,45 +1,49 @@
 import { useMemo, useRef, useState } from "react";
 import {
-  Car, Check, ChevronRight, Cpu, RefreshCw, ScanLine, Search, ShoppingCart, X,
+  Car, Check, ChevronRight, ClipboardList, Cpu, RefreshCw, ScanLine, Search, ShoppingCart, X,
 } from "lucide-react";
 import {
   CAR_BRANDS, CAR_MODELS, CATEGORIES, SAMPLE_VINS, vehicleYears,
 } from "../constant/vehicles";
 import { useLang, usePartName } from "../i18n/lang-context";
 import { useVehicleIdentification } from "../hooks/use-vehicle-identification";
+import { useAddToCart } from "../hooks/use-add-to-cart";
+import { useDisplayParts } from "../hooks/use-display-parts";
+import { DataUnavailable } from "../shared/data-unavailable";
 import { StockBar } from "../shared/stock-bar";
 import type { Part } from "../types/part";
+import type { CheckoutVehicle } from "../types/service-order";
 import { StatusBadge } from "../utils/badge";
 import { fmtCurrency, totalServicePrice } from "../utils/pricing";
 import { getStatus } from "../utils/status";
-import { UNAVAILABLE } from "../utils/unavailable";
 import { filterLookupParts, toLookupVehicleLabel } from "../utils/vin-lookup";
 
 const INPUT_BASE =
   "w-full bg-white/8 border border-white/15 px-4 py-3.5 text-white placeholder:text-white/25 font-mono text-sm focus:outline-none focus:border-[#c94318] focus:bg-white/10 transition-colors";
 const SELECT_BASE = `${INPUT_BASE} appearance-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed`;
 
-export default function VinLookup({ parts, unavailable, onQuickReorder }: {
+export default function VinLookup({ parts, unavailable, onCreateOrder }: {
   parts: Part[];
   unavailable: boolean;
-  onQuickReorder: (part: Part) => void;
+  onCreateOrder: (vehicle?: CheckoutVehicle | null) => void;
 }) {
   const t = useLang();
   const partName = usePartName();
   const years = useMemo(() => vehicleYears(), []);
   const vehicle = useVehicleIdentification();
+  const { addedId, add } = useAddToCart();
+  const displayParts = useDisplayParts(parts);
 
   const [search, setSearch] = useState("");
   const [filterCat, setFilterCat] = useState("All");
   const [inStockOnly, setInStockOnly] = useState(false);
-  const [reorderedId, setReorderedId] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const activeVehicle = vehicle.activeVehicle;
 
   const filtered = useMemo(
-    () => filterLookupParts(parts, { search, category: filterCat, inStockOnly }),
-    [parts, search, filterCat, inStockOnly],
+    () => filterLookupParts(displayParts, { search, category: filterCat, inStockOnly }),
+    [displayParts, search, filterCat, inStockOnly],
   );
 
   function clear() {
@@ -47,12 +51,6 @@ export default function VinLookup({ parts, unavailable, onQuickReorder }: {
     setSearch("");
     setFilterCat("All");
     inputRef.current?.focus();
-  }
-
-  function handleReorder(part: Part) {
-    onQuickReorder(part);
-    setReorderedId(part.id);
-    setTimeout(() => setReorderedId(null), 1500);
   }
 
   return (
@@ -222,12 +220,22 @@ export default function VinLookup({ parts, unavailable, onQuickReorder }: {
                   <span>{activeVehicle.cylinders}-cylinder</span>
                 </div>
               )}
-              <button
-                onClick={clear}
-                className="flex items-center gap-1.5 px-3 py-2 border border-white/20 text-white/50 hover:text-white/80 text-[10px] font-mono uppercase tracking-widest transition-colors"
-              >
-                <RefreshCw className="w-3 h-3" /><span className="hidden sm:inline">{t("vinClearBtn")}</span>
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => onCreateOrder(activeVehicle)}
+                  className="flex items-center gap-1.5 px-3 sm:px-4 py-2 bg-[#c94318] text-white text-[10px] font-mono font-semibold uppercase tracking-widest hover:bg-[#a33512] transition-colors"
+                >
+                  <ClipboardList className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">{t("vinCreateOrder")}</span>
+                  <span className="sm:hidden">{t("order")}</span>
+                </button>
+                <button
+                  onClick={clear}
+                  className="flex items-center gap-1.5 px-3 py-2 border border-white/20 text-white/50 hover:text-white/80 text-[10px] font-mono uppercase tracking-widest transition-colors"
+                >
+                  <RefreshCw className="w-3 h-3" /><span className="hidden sm:inline">{t("vinClearBtn")}</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -268,9 +276,11 @@ export default function VinLookup({ parts, unavailable, onQuickReorder }: {
                 <p style={{ fontFamily: "'Barlow Condensed', sans-serif" }} className="text-xl font-bold uppercase tracking-wide text-foreground">
                   {t("vinPartsFor")} {toLookupVehicleLabel(activeVehicle)}
                 </p>
-                <p className="text-[11px] font-mono text-muted-foreground mt-0.5">
-                  {unavailable ? UNAVAILABLE : `${filtered.length} ${t("vinPartsOf")} ${parts.length} ${t("vinPartsShown")}`}
-                </p>
+                {!unavailable && (
+                  <p className="text-[11px] font-mono text-muted-foreground mt-0.5">
+                    {`${filtered.length} ${t("vinPartsOf")} ${parts.length} ${t("vinPartsShown")}`}
+                  </p>
+                )}
               </div>
               <button
                 type="button"
@@ -331,7 +341,7 @@ export default function VinLookup({ parts, unavailable, onQuickReorder }: {
                 <tbody>
                   {!unavailable && filtered.map(p => {
                     const status = getStatus(p);
-                    const justReordered = reorderedId === p.id;
+                    const isAdded = addedId === p.id;
                     return (
                       <tr
                         key={p.id}
@@ -353,11 +363,12 @@ export default function VinLookup({ parts, unavailable, onQuickReorder }: {
                         <td className="px-4 py-3 whitespace-nowrap"><StatusBadge status={status} /></td>
                         <td className="px-4 py-3">
                           <button
-                            onClick={() => handleReorder(p)}
-                            className={`flex items-center gap-1.5 px-3 py-1.5 text-[10px] font-mono font-semibold uppercase tracking-widest border transition-colors whitespace-nowrap ${justReordered ? "bg-emerald-50 border-emerald-300 text-emerald-700" : "bg-foreground border-foreground text-primary-foreground hover:bg-[#c94318] hover:border-[#c94318]"}`}
+                            onClick={() => add(parts.find(part => part.id === p.id) ?? p)}
+                            disabled={p.stock <= 0}
+                            className={`flex items-center gap-1.5 px-3 py-1.5 text-[10px] font-mono font-semibold uppercase tracking-widest border transition-colors whitespace-nowrap ${isAdded ? "bg-emerald-50 border-emerald-300 text-emerald-700" : "bg-foreground border-foreground text-primary-foreground hover:bg-[#c94318] hover:border-[#c94318]"} disabled:opacity-40 disabled:cursor-not-allowed`}
                           >
-                            {justReordered ? <Check className="w-3 h-3" /> : <ShoppingCart className="w-3 h-3" />}
-                            {t("order")}
+                            {isAdded ? <Check className="w-3 h-3" /> : <ShoppingCart className="w-3 h-3" />}
+                            {isAdded ? t("addedToCart") : t("addToCart")}
                           </button>
                         </td>
                       </tr>
@@ -365,11 +376,13 @@ export default function VinLookup({ parts, unavailable, onQuickReorder }: {
                   })}
                 </tbody>
               </table>
-              {(unavailable || filtered.length === 0) && (
+              {unavailable ? (
+                <DataUnavailable />
+              ) : filtered.length === 0 ? (
                 <div className="py-16 text-center text-muted-foreground font-mono text-sm">
-                  {unavailable ? UNAVAILABLE : t("noPartsFound")}
+                  {t("noPartsFound")}
                 </div>
-              )}
+              ) : null}
             </div>
           </div>
         )}
