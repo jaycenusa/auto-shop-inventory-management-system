@@ -9,6 +9,8 @@ import type { CheckoutVehicle, ServiceOrder } from "./types/service-order";
 import { getStatus } from "./utils/status";
 import { fmtCurrency } from "./utils/pricing";
 import { resolveAppMode, isDevPreviewHost } from "./utils/resolve-app-mode";
+import { isMockDataSource } from "./utils/resolve-data-source";
+import { SEED_ORDERS } from "./constant/seed_orders";
 import type { AppMode } from "./types/app-mode";
 import { Modal } from "./shared/modal";
 import { Input } from "./shared/input";
@@ -384,7 +386,8 @@ function AppShell({
   const [showCheckout, setShowCheckout] = useState(false)
   const [checkoutVehicle, setCheckoutVehicle] = useState<CheckoutVehicle | null>(null)
   const [orderPlaced, setOrderPlaced] = useState(false)
-  const [orders, setOrders] = useState<ServiceOrder[]>([])
+  // Orders live only in the browser; the demo site starts with sample orders.
+  const [orders, setOrders] = useState<ServiceOrder[]>(() => (isMockDataSource() ? SEED_ORDERS : []))
   const [ordersViewToken, setOrdersViewToken] = useState(0)
 
   function openCart() {
@@ -436,6 +439,7 @@ function AppShell({
           setLang={setLang}
           allowModeSwitch={canSwitchModes}
           onSwitchMode={onSwitchMode}
+          demoData={isMockDataSource()}
         />
 
         {activeMode === "customer" ? (

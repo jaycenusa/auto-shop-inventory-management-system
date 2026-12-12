@@ -15,12 +15,15 @@ export function SiteBanner({
   setLang,
   allowModeSwitch = false,
   onSwitchMode,
+  demoData = false,
 }: {
   mode: AppMode
   lang: Lang
   setLang: (l: Lang) => void
   allowModeSwitch?: boolean
   onSwitchMode?: () => void
+  /** True when the page is served from mock seed data instead of the backend. */
+  demoData?: boolean
 }) {
   const t = useLang()
 
@@ -55,8 +58,18 @@ export function SiteBanner({
             {mode === 'owner' ? t('bannerOwner') : t('bannerCustomer')}
           </span>
         )}
+        {demoData && (
+          <span
+            title={t('bannerDemoDataDesc')}
+            className="text-[10px] font-mono font-semibold uppercase tracking-widest text-white bg-[#c94318] px-2.5 py-1.5"
+          >
+            {t('bannerDemoData')}
+          </span>
+        )}
         <span className="text-[11px] font-mono text-white/50 hidden sm:block">
-          {mode === 'owner' ? t('bannerOwnerDesc') : t('bannerCustomerDesc')}
+          {demoData
+            ? t('bannerDemoDataDesc')
+            : mode === 'owner' ? t('bannerOwnerDesc') : t('bannerCustomerDesc')}
         </span>
       </div>
       <div className="flex items-center gap-2">

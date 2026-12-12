@@ -88,6 +88,15 @@ function writeIndexHtml(jsPath) {
   )
 
   writeFileSync(join(distDir, 'index.html'), html)
+
+  // Same page at /v2/: the app reads the path and switches to the live backend.
+  // Static hosts like GitHub Pages need a real file there (no SPA fallback).
+  mkdirSync(join(distDir, 'v2'), { recursive: true })
+  // Its relative links (the favicon) point one folder up.
+  writeFileSync(
+    join(distDir, 'v2', 'index.html'),
+    html.replaceAll('href="favicon.svg', 'href="../favicon.svg'),
+  )
 }
 
 function toDistRelative(file) {
@@ -209,7 +218,7 @@ async function startDev() {
     fallback: 'index.html',
   })
 
-  const devPort = 3000
+  const devPort = resolvePort()
   const apiTarget = { host: '127.0.0.1', port: 3001 }
 
   const devServer = createServer((req, res) => {
@@ -284,6 +293,7 @@ async function startDev() {
   console.info(`  Customer:  http://localhost:${devPort}`)
   console.info(`  Owner:     http://internal.localhost:${devPort}`)
   console.info(`  Dual mode: http://dev.localhost:${devPort}`)
+  console.info(`  Live API:  http://localhost:${devPort}/v2/  (others use demo data)`)
   console.info(`  API:       ${apiBaseUrl}`)
   console.info(
     `(esbuild assets on port ${assetPort}, local /api proxy → ${apiTarget.port})`,
@@ -300,6 +310,12 @@ async function startDev() {
   process.on('SIGTERM', shutdown)
 }
 
+/** Port for dev/preview: `PORT` from the environment, else 3000. */
+function resolvePort() {
+  const port = Number(process.env.PORT)
+  return Number.isInteger(port) && port > 0 && port < 65536 ? port : 3000
+}
+
 async function startPreview() {
   if (!existsSync(join(distDir, 'index.html'))) {
     await buildOnce()
@@ -308,7 +324,7 @@ async function startPreview() {
   const { createReadStream, statSync } = await import('node:fs')
   const { extname } = await import('node:path')
 
-  const previewPort = 3000
+  const previewPort = resolvePort()
   const mime = {
     '.html': 'text/html; charset=utf-8',
     '.js': 'text/javascript; charset=utf-8',

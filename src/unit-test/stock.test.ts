@@ -1,3 +1,6 @@
+/**
+ * @vitest-environment jsdom
+ */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_API_BASE_URL } from '../constant/api'
 import { commitCartStock } from '../utils/stock'

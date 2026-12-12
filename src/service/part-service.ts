@@ -6,6 +6,8 @@ import {
   type PartResponse,
 } from '../types/part'
 import { apiFetch } from './http'
+import { isMockDataSource } from '../utils/resolve-data-source'
+import { mockPartService } from './mock/mock-part-service'
 
 export type PartListFilters = {
   category?: string
@@ -63,4 +65,10 @@ export class PartService {
   }
 }
 
-export const partService = new PartService()
+/** What the hooks use; met by both the live and the mock service. */
+export type PartsApi = Pick<PartService, 'list' | 'get' | 'create' | 'update' | 'decrementStock'>
+
+/** Demo seed data by default; live backend on `/v2/` (see resolveDataSource). */
+export const partService: PartsApi = isMockDataSource()
+  ? mockPartService
+  : new PartService()
