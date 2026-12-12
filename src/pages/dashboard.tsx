@@ -9,10 +9,10 @@ import type { ReorderEntry } from "../types/reorder-entry";
 import type { View } from "../types/view";
 import { StatusBadge } from "../utils/badge";
 import { getStatus } from "../utils/status";
+import { DataUnavailable } from "../shared/data-unavailable";
 import { StockBar } from "../shared/stock-bar";
 import { useLang, usePartName } from "../i18n/lang-context";
 import { fmtCurrency } from "../utils/pricing";
-import { displayOrDash, UNAVAILABLE } from "../utils/unavailable";
 
 export default function Dashboard({ parts, customers, reorders, unavailable, onNav }: {
   parts: Part[]; customers: Customer[]; reorders: ReorderEntry[];
@@ -46,6 +46,48 @@ export default function Dashboard({ parts, customers, reorders, unavailable, onN
     ? []
     : parts.filter(p => getStatus(p) === "out" || getStatus(p) === "critical").slice(0, 5);
 
+  // A card is dropped rather than dashed out when its source failed to load.
+  const cards: { label: string; value: string; sub: string | null; color: string }[] = [
+    ...(partsUnavailable
+      ? []
+      : [
+          {
+            label: t("dashTotalParts"),
+            value: String(parts.length),
+            sub: `${parts.filter(p => p.autoReorder).length} ${t("dashAutoReorderActive")}`,
+            color: "",
+          },
+          {
+            label: t("dashStockAlerts"),
+            value: String(alertCount),
+            sub: `${outCount} ${t("dashOutOfStock")}`,
+            color: alertCount > 0 ? "border-l-4 border-l-[#c94318]" : "",
+          },
+        ]),
+    ...(reordersUnavailable
+      ? []
+      : [
+          {
+            label: t("dashPendingReorders"),
+            value: String(pendingReorders),
+            sub: t("dashAwaitingFulfillment"),
+            color: pendingReorders > 0 ? "border-l-4 border-l-blue-500" : "",
+          },
+        ]),
+    ...(partsUnavailable
+      ? []
+      : [
+          {
+            label: t("dashStockCostValue"),
+            value: fmtCurrency(stockCostValue),
+            sub: customersUnavailable
+              ? null
+              : `${activeCustomers} ${t("dashActiveCustomers")}`,
+            color: "",
+          },
+        ]),
+  ];
+
   return (
     <div className="p-8 space-y-8">
       <div>
@@ -55,42 +97,21 @@ export default function Dashboard({ parts, customers, reorders, unavailable, onN
         </h1>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        {[
-          {
-            label: t("dashTotalParts"),
-            value: displayOrDash(parts.length, partsUnavailable),
-            sub: partsUnavailable ? UNAVAILABLE : `${parts.filter(p=>p.autoReorder).length} ${t("dashAutoReorderActive")}`,
-            color: "",
-          },
-          {
-            label: t("dashStockAlerts"),
-            value: displayOrDash(alertCount, partsUnavailable),
-            sub: partsUnavailable ? UNAVAILABLE : `${outCount} ${t("dashOutOfStock")}`,
-            color: !partsUnavailable && alertCount > 0 ? "border-l-4 border-l-[#c94318]" : "",
-          },
-          {
-            label: t("dashPendingReorders"),
-            value: displayOrDash(pendingReorders, reordersUnavailable),
-            sub: reordersUnavailable ? UNAVAILABLE : t("dashAwaitingFulfillment"),
-            color: !reordersUnavailable && pendingReorders > 0 ? "border-l-4 border-l-blue-500" : "",
-          },
-          {
-            label: t("dashStockCostValue"),
-            value: partsUnavailable ? UNAVAILABLE : fmtCurrency(stockCostValue),
-            sub: customersUnavailable
-              ? UNAVAILABLE
-              : `${activeCustomers} ${t("dashActiveCustomers")}`,
-            color: "",
-          },
-        ].map(card => (
-          <div key={card.label} className={`bg-card border border-border p-5 ${card.color}`}>
-            <p className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">{card.label}</p>
-            <p style={{ fontFamily: "'Barlow Condensed', sans-serif" }} className="text-3xl font-bold text-foreground mt-1">{card.value}</p>
-            <p className="text-xs text-muted-foreground mt-1">{card.sub}</p>
-          </div>
-        ))}
-      </div>
+      {cards.length > 0 ? (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          {cards.map(card => (
+            <div key={card.label} className={`bg-card border border-border p-5 ${card.color}`}>
+              <p className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">{card.label}</p>
+              <p style={{ fontFamily: "'Barlow Condensed', sans-serif" }} className="text-3xl font-bold text-foreground mt-1">{card.value}</p>
+              {card.sub && <p className="text-xs text-muted-foreground mt-1">{card.sub}</p>}
+            </div>
+          ))}
+        </div>
+      ) : (partsUnavailable || reordersUnavailable) ? (
+        <div className="bg-card border border-border">
+          <DataUnavailable compact />
+        </div>
+      ) : null}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 bg-card border border-border p-6">
@@ -98,7 +119,11 @@ export default function Dashboard({ parts, customers, reorders, unavailable, onN
             {t("dashStockByCategory")}
           </p>
           {partsUnavailable ? (
-            <div className="h-[220px] flex items-center justify-center text-sm font-mono text-muted-foreground">{UNAVAILABLE}</div>
+            <DataUnavailable className="h-[220px]" />
+          ) : categoryData.length === 0 ? (
+            <div className="h-[220px] flex items-center justify-center">
+              <p className="text-sm text-muted-foreground font-mono">{t("noData")}</p>
+            </div>
           ) : (
             <ResponsiveContainer width="100%" height={220}>
               <BarChart data={categoryData} barSize={28}>
@@ -137,9 +162,7 @@ export default function Dashboard({ parts, customers, reorders, unavailable, onN
             </button>
           </div>
           {partsUnavailable ? (
-            <div className="flex-1 flex items-center justify-center">
-              <p className="text-sm text-muted-foreground font-mono">{UNAVAILABLE}</p>
-            </div>
+            <DataUnavailable compact className="flex-1" />
           ) : criticalParts.length === 0 ? (
             <div className="flex-1 flex items-center justify-center">
               <p className="text-sm text-muted-foreground font-mono">{t("dashAllStockOK")}</p>
@@ -174,7 +197,9 @@ export default function Dashboard({ parts, customers, reorders, unavailable, onN
           {t("dashAutoReorderEnabled")}
         </p>
         {partsUnavailable ? (
-          <p className="text-sm font-mono text-muted-foreground">{UNAVAILABLE}</p>
+          <DataUnavailable compact />
+        ) : parts.filter(p => p.autoReorder).length === 0 ? (
+          <p className="text-sm text-muted-foreground font-mono">{t("noData")}</p>
         ) : (
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
             {parts.filter(p => p.autoReorder).map(p => (

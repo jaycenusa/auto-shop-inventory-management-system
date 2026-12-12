@@ -1,13 +1,16 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   LayoutDashboard, Package, AlertTriangle, RotateCcw, Users,
-  Bell, ChevronRight, ScanLine,
+  Bell, ChevronRight, ScanLine, ClipboardList,
 } from "lucide-react";
 import type { Part } from "./types/part";
 import type { View } from "./types/view";
+import type { CheckoutVehicle, ServiceOrder } from "./types/service-order";
 import { getStatus } from "./utils/status";
 import { fmtCurrency } from "./utils/pricing";
 import { resolveAppMode, isDevPreviewHost } from "./utils/resolve-app-mode";
+import { isMockDataSource } from "./utils/resolve-data-source";
+import { SEED_ORDERS } from "./constant/seed_orders";
 import type { AppMode } from "./types/app-mode";
 import { Modal } from "./shared/modal";
 import { Input } from "./shared/input";
@@ -16,22 +19,52 @@ import Inventory from "./pages/inventory";
 import VinLookup from "./pages/vin-lookup";
 import CustomerPage from "./pages/customer-page";
 import CustomerPortal from "./pages/customer-portal";
+import Orders from "./pages/orders";
 import Alerts from "./components/alerts";
 import Reorders from "./components/reorders";
+import { CartHeaderButton } from "./components/cart-header-button";
+import { CartPanel } from "./components/cart-panel";
+import { CheckoutModal, OrderPlacedToast } from "./components/checkout-modal";
 import { SiteBanner } from "./components/mode-switcher-banner";
 import { LangCtx, CurrentLangCtx, createTranslator, useLang, usePartName, type Lang } from "./i18n/lang-context";
+import { CartProvider, useCart } from "./hooks/cart-context";
+import { PartsSyncProvider, usePartsSync } from "./hooks/parts-sync-context";
+import { useDisplayParts } from "./hooks/use-display-parts";
 import { useParts } from "./hooks/use-parts";
 import { useCustomers } from "./hooks/use-customers";
 import { useReorders } from "./hooks/use-reorders";
+import { useAlerts } from "./hooks/use-alerts";
 import { resolveViewRequestKeys } from "./hooks/resolve-view-request-keys";
+import { matchPartForAlert, type StockAlert } from "./types/alert";
+import { advanceOrders, cancelOrders, countPendingOrders, prependOrder } from "./utils/orders";
+import { commitCartStock } from "./utils/stock";
 
-function OwnerApp() {
+function OwnerApp({
+  onOpenCart,
+  onCreateOrder,
+  orders,
+  onAdvanceOrder,
+  onCancelOrder,
+  ordersViewToken,
+}: {
+  onOpenCart: () => void
+  onCreateOrder: (vehicle?: CheckoutVehicle | null) => void
+  orders: ServiceOrder[]
+  onAdvanceOrder: (id: string) => void
+  onCancelOrder: (id: string) => void
+  ordersViewToken: number
+}) {
   const t = useLang();
   const partName = usePartName();
   const [view, setView] = useState<View>("dashboard");
+  const [inventorySearch, setInventorySearch] = useState("");
   const [reorderTarget, setReorderTarget] = useState<Part | null>(null);
   const [reorderQty, setReorderQty] = useState("");
   const [reorderSubmitting, setReorderSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (ordersViewToken > 0) setView("orders");
+  }, [ordersViewToken]);
 
   const requestKeys = useMemo(() => resolveViewRequestKeys(view), [view]);
 
@@ -54,18 +87,27 @@ function OwnerApp() {
     create: createReorder,
     updateStatus: updateReorderStatus,
   } = useReorders({ requestKey: requestKeys.reorders });
+  const {
+    alerts,
+    loading: alertsLoading,
+    error: alertsError,
+  } = useAlerts({ requestKey: requestKeys.alerts });
 
-  const alertCount = parts.filter(p => getStatus(p) !== "ok").length;
   const pendingCount = reorders.filter(r => r.status === "pending" || r.status === "ordered").length;
+  const pendingOrderCount = countPendingOrders(orders);
+  const displayParts = useDisplayParts(parts);
+  const alertCount = displayParts.filter(p => getStatus(p) !== "ok").length;
 
   const activeLoading =
     (requestKeys.parts != null && partsLoading) ||
     (requestKeys.customers != null && customersLoading) ||
-    (requestKeys.reorders != null && reordersLoading);
+    (requestKeys.reorders != null && reordersLoading) ||
+    (requestKeys.alerts != null && alertsLoading);
 
   const partsUnavailable = requestKeys.parts != null && !!partsError;
   const customersUnavailable = requestKeys.customers != null && !!customersError;
   const reordersUnavailable = requestKeys.reorders != null && !!reordersError;
+  const alertsUnavailable = requestKeys.alerts != null && !!alertsError;
 
   function quickReorder(p: Part) {
     setReorderTarget(p);
@@ -95,6 +137,7 @@ function OwnerApp() {
     { id: "inventory" as View, label: t("navInventory"), Icon: Package },
     { id: "alerts" as View, label: t("navAlerts"), Icon: AlertTriangle },
     { id: "reorders" as View, label: t("navReorders"), Icon: RotateCcw },
+    { id: "orders" as View, label: t("navOrders"), Icon: ClipboardList },
     { id: "customers" as View, label: t("navCustomers"), Icon: Users },
   ];
 
@@ -148,12 +191,15 @@ function OwnerApp() {
 
         <nav className="flex-1 py-4 px-2">
           {NAV.map(({ id, label, Icon }) => {
-            const badge = id === "alerts" ? alertCount : id === "reorders" ? pendingCount : 0;
+            const badge = id === "alerts" ? alertCount : id === "reorders" ? pendingCount : id === "orders" ? pendingOrderCount : 0;
             const active = view === id;
             return (
               <button
                 key={id}
-                onClick={() => setView(id)}
+                onClick={() => {
+                  if (id === "inventory") setInventorySearch("");
+                  setView(id);
+                }}
                 className={`w-full flex items-center gap-3 px-3 py-2.5 mb-0.5 text-left transition-colors ${active ? "bg-white/10 text-white" : "text-white/50 hover:text-white hover:bg-white/5"}`}
               >
                 <Icon className="w-4 h-4 shrink-0" />
@@ -199,6 +245,7 @@ function OwnerApp() {
                 {alertCount} {t("dashAlerts").toLowerCase()}
               </button>
             )}
+            <CartHeaderButton onOpen={onOpenCart} />
           </div>
         </header>
 
@@ -212,7 +259,7 @@ function OwnerApp() {
           <>
             {view === "dashboard" && (
               <Dashboard
-                parts={parts}
+                parts={displayParts}
                 customers={customers}
                 reorders={reorders}
                 unavailable={{
@@ -230,20 +277,29 @@ function OwnerApp() {
                 createPart={createPart}
                 updatePart={updatePart}
                 onQuickReorder={quickReorder}
+                initialSearch={inventorySearch}
               />
             )}
             {view === "vinlookup" && (
               <VinLookup
                 parts={parts}
                 unavailable={partsUnavailable}
-                onQuickReorder={quickReorder}
+                onCreateOrder={onCreateOrder}
               />
             )}
             {view === "alerts" && (
               <Alerts
+                alerts={alerts}
                 parts={parts}
-                unavailable={partsUnavailable}
-                onReorder={quickReorder}
+                unavailable={alertsUnavailable}
+                onReorder={(alert: StockAlert) => {
+                  const part = matchPartForAlert(parts, alert);
+                  if (part) quickReorder(part);
+                }}
+                onOpenInventory={(query: string) => {
+                  setInventorySearch(query);
+                  setView("inventory");
+                }}
               />
             )}
             {view === "reorders" && (
@@ -256,6 +312,14 @@ function OwnerApp() {
                 }}
                 createReorder={createReorder}
                 updateReorderStatus={updateReorderStatus}
+              />
+            )}
+            {view === "orders" && (
+              <Orders
+                orders={orders}
+                onAdvance={onAdvanceOrder}
+                onCancel={onCancelOrder}
+                onNewOrder={() => onCreateOrder()}
               />
             )}
             {view === "customers" && (
@@ -271,7 +335,13 @@ function OwnerApp() {
   );
 }
 
-function CustomerModeApp() {
+function CustomerModeApp({
+  onOpenCart,
+  onCreateOrder,
+}: {
+  onOpenCart: () => void
+  onCreateOrder: (vehicle?: CheckoutVehicle | null) => void
+}) {
   const { parts, loading, error } = useParts({ requestKey: "customer-portal" });
 
   if (loading) {
@@ -284,9 +354,109 @@ function CustomerModeApp() {
 
   return (
     <div className="flex-1 min-h-0 w-full overflow-y-auto">
-      <CustomerPortal parts={parts} unavailable={!!error} />
+      <CustomerPortal
+        parts={parts}
+        unavailable={!!error}
+        onOpenCart={onOpenCart}
+        onCreateOrder={onCreateOrder}
+      />
     </div>
   );
+}
+
+function AppShell({
+  activeMode,
+  lang,
+  setLang,
+  canSwitchModes,
+  onSwitchMode,
+}: {
+  activeMode: AppMode
+  lang: Lang
+  setLang: (lang: Lang) => void
+  canSwitchModes: boolean
+  onSwitchMode: () => void
+}) {
+  const { clear } = useCart()
+  const { applyParts } = usePartsSync()
+  const { customers } = useCustomers({
+    requestKey: activeMode === 'owner' ? 'checkout' : null,
+  })
+  const [showCart, setShowCart] = useState(false)
+  const [showCheckout, setShowCheckout] = useState(false)
+  const [checkoutVehicle, setCheckoutVehicle] = useState<CheckoutVehicle | null>(null)
+  const [orderPlaced, setOrderPlaced] = useState(false)
+  // Orders live only in the browser; the demo site starts with sample orders.
+  const [orders, setOrders] = useState<ServiceOrder[]>(() => (isMockDataSource() ? SEED_ORDERS : []))
+  const [ordersViewToken, setOrdersViewToken] = useState(0)
+
+  function openCart() {
+    setShowCart(true)
+  }
+
+  function openCheckout(vehicle?: CheckoutVehicle | null) {
+    setCheckoutVehicle(vehicle ?? null)
+    setShowCart(false)
+    setShowCheckout(true)
+  }
+
+  async function handleOrderSubmit(order: ServiceOrder) {
+    const updated = await commitCartStock(order.items)
+    applyParts(updated)
+    setOrders(prev => prependOrder(prev, order))
+    clear()
+    setShowCheckout(false)
+    setShowCart(false)
+    setCheckoutVehicle(null)
+    setOrderPlaced(true)
+    window.setTimeout(() => setOrderPlaced(false), 4000)
+    if (activeMode === "owner") setOrdersViewToken(n => n + 1)
+  }
+
+  return (
+    <>
+      {showCart && (
+        <CartPanel onClose={() => setShowCart(false)} onCheckout={() => openCheckout(checkoutVehicle)} />
+      )}
+      {showCheckout && (
+        <CheckoutModal
+          customers={customers}
+          mode={activeMode}
+          prefillVehicle={checkoutVehicle}
+          onClose={() => {
+            setShowCheckout(false)
+            setCheckoutVehicle(null)
+          }}
+          onSubmit={handleOrderSubmit}
+        />
+      )}
+      {orderPlaced && <OrderPlacedToast />}
+
+      <div className="flex flex-col h-dvh max-h-dvh min-h-0 w-full overflow-hidden" style={{ fontFamily: "'Barlow', sans-serif" }}>
+        <SiteBanner
+          mode={activeMode}
+          lang={lang}
+          setLang={setLang}
+          allowModeSwitch={canSwitchModes}
+          onSwitchMode={onSwitchMode}
+          demoData={isMockDataSource()}
+        />
+
+        {activeMode === "customer" ? (
+          <CustomerModeApp onOpenCart={openCart} onCreateOrder={openCheckout} />
+        ) : (
+          <OwnerApp
+            onOpenCart={openCart}
+            onCreateOrder={openCheckout}
+            orders={orders}
+            onAdvanceOrder={id => setOrders(os => advanceOrders(os, id))}
+            onCancelOrder={id => setOrders(os => cancelOrders(os, id))}
+            ordersViewToken={ordersViewToken}
+          />
+        )}
+      </div>
+    </>
+  )
 }
 
 export default function App() {
@@ -301,17 +471,17 @@ export default function App() {
   return (
     <LangCtx.Provider value={t}>
       <CurrentLangCtx.Provider value={lang}>
-        <div className="flex flex-col h-dvh max-h-dvh min-h-0 w-full overflow-hidden" style={{ fontFamily: "'Barlow', sans-serif" }}>
-          <SiteBanner
-            mode={activeMode}
-            lang={lang}
-            setLang={setLang}
-            allowModeSwitch={canSwitchModes}
-            onSwitchMode={() => setMode(m => (m === "owner" ? "customer" : "owner"))}
-          />
-
-          {activeMode === "customer" ? <CustomerModeApp /> : <OwnerApp />}
-        </div>
+        <CartProvider>
+          <PartsSyncProvider>
+            <AppShell
+              activeMode={activeMode}
+              lang={lang}
+              setLang={setLang}
+              canSwitchModes={canSwitchModes}
+              onSwitchMode={() => setMode(m => (m === "owner" ? "customer" : "owner"))}
+            />
+          </PartsSyncProvider>
+        </CartProvider>
       </CurrentLangCtx.Provider>
     </LangCtx.Provider>
   );

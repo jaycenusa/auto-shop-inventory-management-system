@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Search } from "lucide-react";
 import type { Customer } from "../types/customer";
-import { displayOrDash, UNAVAILABLE } from "../utils/unavailable";
+import { useLang } from "../i18n/lang-context";
+import { DataUnavailable } from "../shared/data-unavailable";
 
 const fmtCurrency = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -12,6 +13,7 @@ export default function CustomerPage({
   customers: Customer[];
   unavailable?: boolean;
 }) {
+  const t = useLang();
   const [search, setSearch] = useState("");
   const [filterStatus, setFilterStatus] = useState<"all" | "active" | "inactive">("all");
 
@@ -30,28 +32,30 @@ export default function CustomerPage({
   return (
     <div className="p-8">
       <div className="mb-6">
-        <p className="text-[11px] font-mono uppercase tracking-widest text-muted-foreground mb-1">
-          {unavailable
-            ? UNAVAILABLE
-            : `${customers.filter(c => c.status === "active").length} active customers`}
-        </p>
+        {!unavailable && (
+          <p className="text-[11px] font-mono uppercase tracking-widest text-muted-foreground mb-1">
+            {`${customers.filter(c => c.status === "active").length} active customers`}
+          </p>
+        )}
         <h1 style={{ fontFamily: "'Barlow Condensed', sans-serif" }} className="text-4xl font-bold uppercase tracking-tight text-foreground">
           customers
         </h1>
       </div>
 
-      <div className="grid grid-cols-3 gap-4 mb-6">
-        {[
-          { label: "Total Customers", value: displayOrDash(customers.length, unavailable) },
-          { label: "Total Orders", value: displayOrDash(totalOrders, unavailable) },
-          { label: "Total Revenue", value: unavailable ? UNAVAILABLE : fmtCurrency(totalRevenue) },
-        ].map(s => (
-          <div key={s.label} className="bg-card border border-border p-4">
-            <p className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">{s.label}</p>
-            <p style={{ fontFamily: "'Barlow Condensed', sans-serif" }} className="text-2xl font-bold text-foreground mt-1">{s.value}</p>
-          </div>
-        ))}
-      </div>
+      {!unavailable && (
+        <div className="grid grid-cols-3 gap-4 mb-6">
+          {[
+            { label: "Total Customers", value: String(customers.length) },
+            { label: "Total Orders", value: String(totalOrders) },
+            { label: "Total Revenue", value: fmtCurrency(totalRevenue) },
+          ].map(s => (
+            <div key={s.label} className="bg-card border border-border p-4">
+              <p className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">{s.label}</p>
+              <p style={{ fontFamily: "'Barlow Condensed', sans-serif" }} className="text-2xl font-bold text-foreground mt-1">{s.value}</p>
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="flex gap-3 mb-5 flex-wrap">
         <div className="flex items-center gap-2 bg-card border border-border px-3 py-2 flex-1 min-w-[200px]">
@@ -115,11 +119,13 @@ export default function CustomerPage({
             ))}
           </tbody>
         </table>
-        {(unavailable || filtered.length === 0) && (
+        {unavailable ? (
+          <DataUnavailable />
+        ) : filtered.length === 0 ? (
           <div className="py-12 text-center text-muted-foreground font-mono text-sm">
-            {unavailable ? UNAVAILABLE : "No customers found"}
+            {t("noCustomersFound")}
           </div>
-        )}
+        ) : null}
       </div>
     </div>
   );

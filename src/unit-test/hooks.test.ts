@@ -6,9 +6,11 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { useParts } from '../hooks/use-parts'
 import { useCustomers } from '../hooks/use-customers'
 import { useReorders } from '../hooks/use-reorders'
+import { useAlerts } from '../hooks/use-alerts'
 import type { PartResponse } from '../types/part'
 import type { CustomerResponse } from '../types/customer'
 import type { ReorderResponse } from '../types/reorder-entry'
+import type { AlertResponse } from '../types/alert'
 
 const partResponse: PartResponse = {
   id: 'p1',
@@ -36,6 +38,14 @@ const customerResponse: CustomerResponse = {
   lastOrder: '2026-07-01',
   totalSpent: 4200,
   status: 'active',
+}
+
+const alertResponse: AlertResponse = {
+  sku: 'ENG-AIR-002',
+  name: 'Air Filter',
+  stock: 12,
+  threshold: 15,
+  status: 'low',
 }
 
 const reorderResponse: ReorderResponse = {
@@ -177,6 +187,28 @@ describe('data hooks', () => {
 
     expect(result.current.reorders[0]?.status).toBe('ordered')
     expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('useAlerts fetches on requestKey and clears data when fetch fails', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse([alertResponse]))
+      .mockResolvedValueOnce(new Response('{}', { status: 500, statusText: 'Error' }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { result, rerender } = renderHook(
+      ({ requestKey }: { requestKey: string | null }) => useAlerts({ requestKey }),
+      { initialProps: { requestKey: 'alerts' as string | null } },
+    )
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(result.current.alerts).toEqual([
+      { sku: 'ENG-AIR-002', name: 'Air Filter', stock: 12, threshold: 15, status: 'low' },
+    ])
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    rerender({ requestKey: 'alerts-retry' })
+    await waitFor(() => expect(result.current.error).toBeTruthy())
+    expect(result.current.alerts).toEqual([])
   })
 
   it('useParts clears data and sets error when fetch fails', async () => {

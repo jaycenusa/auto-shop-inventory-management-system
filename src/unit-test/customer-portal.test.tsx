@@ -4,6 +4,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import CustomerPortal from '../pages/customer-portal'
+import { CartProvider, useCart } from '../hooks/cart-context'
 import type { Part } from '../types/part'
 
 const VIN = '1FTFW1E50MFA00001'
@@ -40,6 +41,7 @@ const parts: Part[] = [
     sku: 'BRK-PAD-001',
     name: 'Brake Pad Set',
     category: 'Brakes',
+    brand: 'Honda',
     stock: 12,
     threshold: 5,
     reorderQty: 20,
@@ -55,6 +57,7 @@ const parts: Part[] = [
     sku: 'ENG-OIL-001',
     name: 'Oil Filter',
     category: 'Engine',
+    brand: 'Ford',
     stock: 0,
     threshold: 4,
     reorderQty: 10,
@@ -73,6 +76,34 @@ function jsonResponse(body: unknown, status = 200): Response {
     statusText: status >= 400 ? 'Error' : 'OK',
     headers: { 'Content-Type': 'application/json' },
   })
+}
+
+function CartCount() {
+  const { count } = useCart()
+  return <div>cart-count:{count}</div>
+}
+
+function renderPortal({
+  parts: nextParts = parts,
+  unavailable = false,
+}: {
+  parts?: Part[]
+  unavailable?: boolean
+} = {}) {
+  const onOpenCart = vi.fn()
+  const onCreateOrder = vi.fn()
+  render(
+    <CartProvider>
+      <CartCount />
+      <CustomerPortal
+        parts={nextParts}
+        unavailable={unavailable}
+        onOpenCart={onOpenCart}
+        onCreateOrder={onCreateOrder}
+      />
+    </CartProvider>,
+  )
+  return { onOpenCart, onCreateOrder }
 }
 
 function vinInput() {
@@ -106,7 +137,7 @@ describe('CustomerPortal vehicle gate', () => {
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
 
-    render(<CustomerPortal parts={parts} />)
+    renderPortal()
 
     expect(screen.getByText(/tell us about your vehicle/i)).toBeTruthy()
     expect(screen.getByText('0/17')).toBeTruthy()
@@ -120,7 +151,7 @@ describe('CustomerPortal vehicle gate', () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse(decodeResponse))
     vi.stubGlobal('fetch', fetchMock)
 
-    render(<CustomerPortal parts={parts} />)
+    renderPortal()
     await decodeAndConfirm()
 
     expect(String(fetchMock.mock.calls[0]?.[0])).toContain(
@@ -136,7 +167,7 @@ describe('CustomerPortal vehicle gate', () => {
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
 
-    render(<CustomerPortal parts={parts} />)
+    renderPortal()
     fireEvent.click(button(/brand · model · year/i))
 
     fireEvent.change(screen.getByLabelText('Brand'), { target: { value: 'Ford' } })
@@ -153,7 +184,7 @@ describe('CustomerPortal vehicle gate', () => {
   it('filters the listed services by category', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(decodeResponse)))
 
-    render(<CustomerPortal parts={parts} />)
+    renderPortal()
     await decodeAndConfirm()
 
     fireEvent.click(button('Brakes'))
@@ -164,7 +195,7 @@ describe('CustomerPortal vehicle gate', () => {
   it('returns to the vehicle form when the customer changes vehicle', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(decodeResponse)))
 
-    render(<CustomerPortal parts={parts} />)
+    renderPortal()
     await decodeAndConfirm()
 
     fireEvent.click(button(/change/i))
@@ -177,7 +208,7 @@ describe('CustomerPortal vehicle gate', () => {
   it('keeps the services hidden when the VIN service fails', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({}, 503)))
 
-    render(<CustomerPortal parts={parts} />)
+    renderPortal()
     fireEvent.change(vinInput(), { target: { value: VIN } })
     fireEvent.click(button(/decode vin/i))
 
@@ -187,13 +218,40 @@ describe('CustomerPortal vehicle gate', () => {
     expect(screen.queryByText('Brake Pad Set')).toBeNull()
   })
 
-  it('shows a dash instead of services when the parts API is unavailable', async () => {
+  it('explains the failure instead of listing services when the parts API is unavailable', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(decodeResponse)))
 
-    render(<CustomerPortal parts={[]} unavailable />)
+    renderPortal({ parts: [], unavailable: true })
     await decodeAndConfirm()
 
     expect(screen.queryByText('Brake Pad Set')).toBeNull()
-    expect(screen.getAllByText('-').length).toBeGreaterThan(0)
+    expect(screen.queryByText('-')).toBeNull()
+    expect(screen.getByText(/data unavailable/i)).toBeTruthy()
+    expect(screen.getByText(/could not load this from the server/i)).toBeTruthy()
+    // An empty catalog must not be mistaken for a failed request.
+    expect(screen.queryByText(/no services found/i)).toBeNull()
+  })
+
+  it('says no services were found when the catalog loads but is empty', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(decodeResponse)))
+
+    renderPortal({ parts: [] })
+    await decodeAndConfirm()
+
+    expect(screen.getByText(/no services found/i)).toBeTruthy()
+    expect(screen.queryByText(/data unavailable/i)).toBeNull()
+  })
+
+  it('adds a listed service to the cart', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(decodeResponse)))
+
+    const { onOpenCart } = renderPortal()
+    await decodeAndConfirm()
+    fireEvent.click(screen.getAllByRole('button', { name: /add to cart/i })[0])
+
+    expect(screen.getByText('cart-count:1')).toBeTruthy()
+    expect(screen.getByText(/11 in stock/i)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /^cart$/i }))
+    expect(onOpenCart).toHaveBeenCalled()
   })
 })

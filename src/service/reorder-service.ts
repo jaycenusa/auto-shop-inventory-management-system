@@ -7,6 +7,8 @@ import {
   type ReorderStatusUpdateRequest,
 } from '../types/reorder-entry'
 import { apiFetch } from './http'
+import { isMockDataSource } from '../utils/resolve-data-source'
+import { mockReorderService } from './mock/mock-reorder-service'
 
 export type ReorderListFilters = {
   status?: ReorderStatus
@@ -57,4 +59,10 @@ export class ReorderService {
   }
 }
 
-export const reorderService = new ReorderService()
+/** What the hooks use; met by both the live and the mock service. */
+export type ReordersApi = Pick<ReorderService, 'list' | 'get' | 'create' | 'updateStatus'>
+
+/** Demo seed data by default; live backend on `/v2/` (see resolveDataSource). */
+export const reorderService: ReordersApi = isMockDataSource()
+  ? mockReorderService
+  : new ReorderService()

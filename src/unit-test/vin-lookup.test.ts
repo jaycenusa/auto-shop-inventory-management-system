@@ -37,6 +37,7 @@ function part(overrides: Partial<Part> = {}): Part {
     sku: 'BRK-PAD-001',
     name: 'Brake Pad Set',
     category: 'Brakes',
+    brand: 'Honda',
     stock: 12,
     threshold: 5,
     reorderQty: 20,

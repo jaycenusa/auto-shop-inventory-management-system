@@ -7,11 +7,13 @@ describe('resolveViewRequestKeys', () => {
       parts: 'inventory',
       customers: null,
       reorders: null,
+      alerts: null,
     })
     expect(resolveViewRequestKeys('alerts')).toEqual({
       parts: 'alerts',
       customers: null,
       reorders: null,
+      alerts: 'alerts',
     })
   })
 
@@ -20,6 +22,7 @@ describe('resolveViewRequestKeys', () => {
       parts: 'reorders',
       customers: null,
       reorders: 'reorders',
+      alerts: null,
     })
   })
 
@@ -28,6 +31,7 @@ describe('resolveViewRequestKeys', () => {
       parts: null,
       customers: 'customers',
       reorders: null,
+      alerts: null,
     })
   })
 
@@ -36,6 +40,7 @@ describe('resolveViewRequestKeys', () => {
       parts: 'vinlookup',
       customers: null,
       reorders: null,
+      alerts: null,
     })
   })
 
@@ -44,6 +49,16 @@ describe('resolveViewRequestKeys', () => {
       parts: 'dashboard',
       customers: 'dashboard',
       reorders: 'dashboard',
+      alerts: null,
+    })
+  })
+
+  it('does not fetch catalog data for the orders tab', () => {
+    expect(resolveViewRequestKeys('orders')).toEqual({
+      parts: null,
+      customers: null,
+      reorders: null,
+      alerts: null,
     })
   })
 })

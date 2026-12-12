@@ -9,6 +9,8 @@ import {
   type CustomerStatus,
 } from '../types/customer'
 import { apiFetch } from './http'
+import { isMockDataSource } from '../utils/resolve-data-source'
+import { mockCustomerService } from './mock/mock-customer-service'
 
 export type CustomerFilterStatus = 'all' | CustomerStatus
 
@@ -69,4 +71,10 @@ export class CustomerService {
   }
 }
 
-export const customerService = new CustomerService()
+/** What the hooks use; met by both the live and the mock service. */
+export type CustomersApi = Pick<CustomerService, 'list' | 'get' | 'getStats' | 'create' | 'update'>
+
+/** Demo seed data by default; live backend on `/v2/` (see resolveDataSource). */
+export const customerService: CustomersApi = isMockDataSource()
+  ? mockCustomerService
+  : new CustomerService()
